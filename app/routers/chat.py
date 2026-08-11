@@ -1,3 +1,4 @@
+import json
 from fastapi import APIRouter, BackgroundTasks
 from pydantic import BaseModel
 
@@ -5,8 +6,11 @@ from app.llm.client import chat_completion
 from app.memory.context import build_system_prompt
 from app.memory.store import log_message
 from app.memory.extractor import extract_facts
+from app.tools.registry import TOOL_DEFINITIONS, call_tool
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+
+MAX_TOOL_HOPS = 4  # safety cap so a confused model can't loop forever
 
 
 class ChatRequest(BaseModel):
@@ -26,12 +30,38 @@ async def chat(req: ChatRequest, background_tasks: BackgroundTasks) -> ChatRespo
         {"role": "user", "content": req.message},
     ]
 
-    reply = await chat_completion(messages)
+    reply_text = ""
+    for _ in range(MAX_TOOL_HOPS):
+        assistant_message = await chat_completion(messages, tools=TOOL_DEFINITIONS)
+        messages.append(assistant_message)
+
+        tool_calls = assistant_message.get("tool_calls")
+        if not tool_calls:
+            reply_text = assistant_message.get("content") or ""
+            break
+
+        for tc in tool_calls:
+            fn_name = tc["function"]["name"]
+            try:
+                fn_args = json.loads(tc["function"]["arguments"] or "{}")
+            except json.JSONDecodeError:
+                fn_args = {}
+
+            result = await call_tool(fn_name, fn_args)
+
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tc["id"],
+                    "content": result,
+                }
+            )
+    else:
+        reply_text = "I couldn't finish that after several tool calls — try rephrasing."
 
     log_message("user", req.message)
-    log_message("assistant", reply)
+    log_message("assistant", reply_text)
 
-    # extract facts in the background so it doesn't slow down the reply
-    background_tasks.add_task(extract_facts, req.message, reply)
+    background_tasks.add_task(extract_facts, req.message, reply_text)
 
-    return ChatResponse(reply=reply)
+    return ChatResponse(reply=reply_text)

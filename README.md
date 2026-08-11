@@ -29,9 +29,10 @@ Cloud-only personal assistant: memory + brain, no local execution needed.
 ## What's here (Phase 1)
 
 - `app/main.py` — FastAPI entrypoint
-- `app/routers/chat.py` — main `/chat` endpoint: injects memory, calls LLM, logs, extracts new facts in background
+- `app/routers/chat.py` — main `/chat` endpoint: injects memory, runs a tool-calling loop (web search, todos), logs, extracts new facts in background
 - `app/routers/activity.py` — `/activity` endpoint: track anything in progress (anime, shopping research, job hunt, courses, projects) and resume points
-- `app/memory/` — Supabase-backed facts, episodes, messages, activity tracker
+- `app/tools/` — tool definitions + dispatcher: `web_search` (Tavily), `todo_add`/`todo_list`/`todo_complete`
+- `app/memory/` — Supabase-backed facts, episodes, messages, activity tracker, todos
 - `app/llm/client.py` — multi-provider LLM client (Groq → NVIDIA NIM fallback)
 - `schema.sql` — run this in Supabase first
 
@@ -40,6 +41,12 @@ Cloud-only personal assistant: memory + brain, no local execution needed.
 - Tell it something ("I'm learning guitar"), start a new conversation, ask about it — it should recall without you repeating it.
 - POST to `/activity` with something like `{"title": "One Piece", "category": "anime", "last_position": "Episode 143"}` or `{"title": "Laptop shopping", "category": "shopping", "last_position": "Shortlisted 3, comparing RAM"}`, then GET `/activity/{title}` later to confirm resume tracking works. GET `/activity/open` lists everything you're still mid-way through.
 
-## Next (Phase 2)
+## Ship test for Phase 2
 
-Tool-calling (web search, calendar, todo CRUD), file upload handling, integrations that auto-update the activity tracker (e.g. AniList for anime, browser history for shopping research).
+- "Add a todo to buy guitar strings" → should call `todo_add` and confirm.
+- "What's on my todo list" → should call `todo_list` and return it.
+- "Search the web for the latest iPhone price in India" → should call `web_search` and answer using results.
+
+## Next (Phase 3)
+
+Scheduled jobs (Railway cron), daily briefings via Telegram, proactive reminders from the activity tracker.

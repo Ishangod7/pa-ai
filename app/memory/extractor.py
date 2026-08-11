@@ -20,7 +20,8 @@ async def extract_facts(user_message: str, assistant_reply: str) -> None:
         {"role": "user", "content": f"User: {user_message}\nAssistant: {assistant_reply}"},
     ]
     try:
-        raw = await chat_completion(messages, temperature=0.0)
+        message = await chat_completion(messages, temperature=0.0)
+        raw = message.get("content") or "[]"
         facts = json.loads(raw)
     except Exception:
         return  # never let extraction failure break the main chat flow

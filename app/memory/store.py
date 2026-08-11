@@ -85,3 +85,35 @@ def get_open_activities(limit: int = 10) -> list[dict]:
         .execute()
     )
     return res.data
+
+
+# --- Todos ---
+
+def add_todo(task: str) -> dict:
+    res = get_db().table("todos").insert({"task": task}).execute()
+    return res.data[0]
+
+
+def list_todos(include_done: bool = False) -> list[dict]:
+    q = get_db().table("todos").select("*").order("created_at", desc=True)
+    if not include_done:
+        q = q.eq("done", False)
+    return q.execute().data
+
+
+def complete_todo(task_match: str) -> bool:
+    """Marks the most recent matching open todo as done. Returns True if found."""
+    res = (
+        get_db()
+        .table("todos")
+        .select("id")
+        .eq("done", False)
+        .ilike("task", f"%{task_match}%")
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    if not res.data:
+        return False
+    get_db().table("todos").update({"done": True}).eq("id", res.data[0]["id"]).execute()
+    return True

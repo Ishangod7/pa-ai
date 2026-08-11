@@ -24,7 +24,15 @@ def _provider_order() -> list[str]:
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
-async def chat_completion(messages: list[dict], temperature: float = 0.7) -> str:
+async def chat_completion(
+    messages: list[dict],
+    temperature: float = 0.7,
+    tools: list[dict] | None = None,
+) -> dict:
+    """
+    Returns the raw assistant message dict (content + optional tool_calls),
+    so the caller can inspect whether the model wants to call a tool.
+    """
     last_error: Exception | None = None
 
     for provider_name in _provider_order():
@@ -36,20 +44,24 @@ async def chat_completion(messages: list[dict], temperature: float = 0.7) -> str
             continue
         api_key = api_key.strip()
 
+        payload = {
+            "model": cfg["model"],
+            "messages": messages,
+            "temperature": temperature,
+        }
+        if tools:
+            payload["tools"] = tools
+
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 resp = await client.post(
                     cfg["url"],
                     headers={"Authorization": f"Bearer {api_key}"},
-                    json={
-                        "model": cfg["model"],
-                        "messages": messages,
-                        "temperature": temperature,
-                    },
+                    json=payload,
                 )
                 resp.raise_for_status()
                 data = resp.json()
-                return data["choices"][0]["message"]["content"]
+                return data["choices"][0]["message"]
         except Exception as e:  # noqa: BLE001 — deliberately broad, we fall through
             last_error = e
             continue

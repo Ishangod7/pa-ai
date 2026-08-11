@@ -43,7 +43,16 @@ create table if not exists activity_tracker (
     updated_at timestamptz not null default now()
 );
 
+-- Simple todo list
+create table if not exists todos (
+    id uuid primary key default gen_random_uuid(),
+    task text not null,
+    done boolean not null default false,
+    created_at timestamptz not null default now()
+);
+
 -- Simple indexes for recall
 create index if not exists idx_facts_category on facts(category);
 create index if not exists idx_activity_status on activity_tracker(status);
 create index if not exists idx_activity_category on activity_tracker(category);
+create index if not exists idx_todos_done on todos(done);
