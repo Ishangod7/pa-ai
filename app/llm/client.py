@@ -34,6 +34,7 @@ async def chat_completion(messages: list[dict], temperature: float = 0.7) -> str
         api_key = os.environ.get(cfg["key_env"])
         if not api_key:
             continue
+        api_key = api_key.strip()
 
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
