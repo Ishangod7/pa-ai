@@ -1,0 +1,56 @@
+"""
+Multi-provider LLM client. Tries providers in LLM_PROVIDER_ORDER, falls
+through to the next on failure — same pattern as Warden/CodePilot.
+"""
+import os
+import httpx
+
+PROVIDERS = {
+    "groq": {
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "key_env": "GROQ_API_KEY",
+        "model": "llama-3.3-70b-versatile",
+    },
+    "nvidia": {
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "key_env": "NVIDIA_NIM_API_KEY",
+        "model": "meta/llama-3.1-70b-instruct",
+    },
+}
+
+
+def _provider_order() -> list[str]:
+    raw = os.environ.get("LLM_PROVIDER_ORDER", "groq,nvidia")
+    return [p.strip() for p in raw.split(",") if p.strip()]
+
+
+async def chat_completion(messages: list[dict], temperature: float = 0.7) -> str:
+    last_error: Exception | None = None
+
+    for provider_name in _provider_order():
+        cfg = PROVIDERS.get(provider_name)
+        if not cfg:
+            continue
+        api_key = os.environ.get(cfg["key_env"])
+        if not api_key:
+            continue
+
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(
+                    cfg["url"],
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json={
+                        "model": cfg["model"],
+                        "messages": messages,
+                        "temperature": temperature,
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                return data["choices"][0]["message"]["content"]
+        except Exception as e:  # noqa: BLE001 — deliberately broad, we fall through
+            last_error = e
+            continue
+
+    raise RuntimeError(f"All LLM providers failed. Last error: {last_error}")
