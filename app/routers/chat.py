@@ -31,9 +31,13 @@ async def chat(req: ChatRequest, background_tasks: BackgroundTasks) -> ChatRespo
     ]
 
     reply_text = ""
-    for _ in range(MAX_TOOL_HOPS):
+    last_content = ""
+    for hop in range(MAX_TOOL_HOPS):
         assistant_message = await chat_completion(messages, tools=TOOL_DEFINITIONS)
         messages.append(assistant_message)
+
+        if assistant_message.get("content"):
+            last_content = assistant_message["content"]
 
         tool_calls = assistant_message.get("tool_calls")
         if not tool_calls:
@@ -48,16 +52,20 @@ async def chat(req: ChatRequest, background_tasks: BackgroundTasks) -> ChatRespo
                 fn_args = {}
 
             result = await call_tool(fn_name, fn_args)
+            print(f"[tool hop {hop}] {fn_name}({fn_args}) -> {result[:200]}")
 
             messages.append(
                 {
                     "role": "tool",
                     "tool_call_id": tc["id"],
+                    "name": fn_name,
                     "content": result,
                 }
             )
     else:
-        reply_text = "I couldn't finish that after several tool calls — try rephrasing."
+        # hit MAX_TOOL_HOPS without a clean finish — use last known content
+        # instead of a dead-end message so the user still gets something useful
+        reply_text = last_content or "I couldn't finish that after several tool calls — try rephrasing."
 
     log_message("user", req.message)
     log_message("assistant", reply_text)
