@@ -10,7 +10,7 @@ from app.tools.registry import TOOL_DEFINITIONS, call_tool
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
-MAX_TOOL_HOPS = 6  # safety cap so a confused model can't loop forever
+MAX_TOOL_HOPS = 4  # last hop always forces a plain-text answer (see below)
 
 
 class ChatRequest(BaseModel):
@@ -33,7 +33,11 @@ async def chat(req: ChatRequest, background_tasks: BackgroundTasks) -> ChatRespo
     reply_text = ""
     last_content = ""
     for hop in range(MAX_TOOL_HOPS):
-        assistant_message = await chat_completion(messages, tools=TOOL_DEFINITIONS)
+        # On the final hop, don't offer tools — force the model to answer
+        # in plain text using whatever tool results it already has.
+        offer_tools = TOOL_DEFINITIONS if hop < MAX_TOOL_HOPS - 1 else None
+
+        assistant_message = await chat_completion(messages, temperature=0.3, tools=offer_tools)
         messages.append(assistant_message)
 
         if assistant_message.get("content"):
