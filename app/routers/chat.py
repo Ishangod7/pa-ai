@@ -10,7 +10,7 @@ from app.tools.registry import TOOL_DEFINITIONS, call_tool
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
-MAX_TOOL_HOPS = 4  # safety cap so a confused model can't loop forever
+MAX_TOOL_HOPS = 6  # safety cap so a confused model can't loop forever
 
 
 class ChatRequest(BaseModel):
@@ -48,6 +48,8 @@ async def chat(req: ChatRequest, background_tasks: BackgroundTasks) -> ChatRespo
             fn_name = tc["function"]["name"]
             try:
                 fn_args = json.loads(tc["function"]["arguments"] or "{}")
+                if not isinstance(fn_args, dict):
+                    fn_args = {}
             except json.JSONDecodeError:
                 fn_args = {}
 
