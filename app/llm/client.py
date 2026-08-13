@@ -9,7 +9,7 @@ PROVIDERS = {
     "groq": {
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "key_env": "GROQ_API_KEY",
-        "model": "llama-3.3-70b-versatile",
+        "model": "llama-3.1-8b-instant",
     },
     "nvidia": {
         "url": "https://integrate.api.nvidia.com/v1/chat/completions",
@@ -52,18 +52,25 @@ async def chat_completion(
         if tools:
             payload["tools"] = tools
 
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(
-                    cfg["url"],
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    json=payload,
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                return data["choices"][0]["message"]
-        except Exception as e:  # noqa: BLE001 — deliberately broad, we fall through
-            last_error = e
-            continue
+        # Tool-calling models occasionally emit malformed function-call
+        # syntax (Groq's tool_use_failed). Retry a couple times before
+        # falling through to the next provider.
+        for attempt in range(3):
+            try:
+                async with httpx.AsyncClient(timeout=30.0) as client:
+                    resp = await client.post(
+                        cfg["url"],
+                        headers={"Authorization": f"Bearer {api_key}"},
+                        json=payload,
+                    )
+                    if resp.status_code >= 400:
+                        raise RuntimeError(f"{provider_name} {resp.status_code}: {resp.text[:500]}")
+                    data = resp.json()
+                    return data["choices"][0]["message"]
+            except Exception as e:  # noqa: BLE001 — deliberately broad, we retry/fall through
+                last_error = e
+                if "tool_use_failed" in str(e) and attempt < 2:
+                    continue
+                break
 
     raise RuntimeError(f"All LLM providers failed. Last error: {last_error}")
